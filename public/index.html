@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Due-Diligence Agent — CoinGecko × Solana</title>
+<style>
+  :root { --bg:#0b1020; --card:#141a2e; --line:#26304f; --txt:#e8ecf6; --dim:#9aa7c7; --ok:#3ecf8e; --warn:#f5b544; --fail:#f45d6a; --info:#6ea8fe; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--txt); }
+  header { padding:28px 20px 8px; max-width:980px; margin:0 auto; }
+  h1 { font-size:26px; margin:0 0 6px; }
+  .sub { color:var(--dim); margin:0 0 18px; line-height:1.5; }
+  main { max-width:980px; margin:0 auto; padding:0 20px 40px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; }
+  input { flex:1; min-width:280px; padding:12px 14px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--txt); font-size:15px; }
+  button { padding:12px 18px; border-radius:10px; border:0; background:#4f7cff; color:#fff; font-size:15px; cursor:pointer; }
+  button.ghost { background:transparent; border:1px solid var(--line); color:var(--dim); }
+  .hint { color:var(--dim); font-size:13px; margin-top:8px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; margin-top:18px; }
+  .scorewrap { display:flex; gap:22px; align-items:center; flex-wrap:wrap; }
+  .score { font-size:52px; font-weight:700; line-height:1; }
+  .verdict { color:var(--dim); max-width:560px; line-height:1.5; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--dim); font-weight:600; }
+  .chip { display:inline-block; padding:2px 9px; border-radius:99px; font-size:12px; font-weight:700; }
+  .pass { background:rgba(62,207,142,.15); color:var(--ok); }
+  .warn { background:rgba(245,181,68,.15); color:var(--warn); }
+  .fail { background:rgba(244,93,106,.15); color:var(--fail); }
+  .info { background:rgba(110,168,254,.15); color:var(--info); }
+  .facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:10px; }
+  .fact { background:rgba(255,255,255,.03); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  .fact b { display:block; font-size:17px; margin-top:3px; }
+  .fact span { color:var(--dim); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+  pre { white-space:pre-wrap; word-break:break-word; font-size:13px; line-height:1.55; color:var(--txt); }
+  .src { font-size:13px; color:var(--dim); line-height:1.7; word-break:break-all; }
+  .err { color:var(--fail); }
+  footer { max-width:980px; margin:0 auto; padding:0 20px 30px; color:var(--dim); font-size:13px; }
+  a { color:var(--info); }
+</style>
+</head>
+<body>
+<header>
+  <h1>🔍 Token Due-Diligence Agent</h1>
+  <p class="sub">Paste a <b>Solana mint address</b> (or a CoinGecko coin id). The agent pulls live market data from the
+  <b>CoinGecko API</b> and mint/holder facts from the <b>Solana blockchain</b>, runs a transparent checklist,
+  and writes a due-diligence memo where every figure is cited to its source and timestamp.</p>
+  <div class="row">
+    <input id="q" placeholder="e.g. DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263 (BONK mint) or “jupiter-exchange-solana”">
+    <button id="go">Run due diligence</button>
+    <button id="sample" class="ghost">Load offline sample (BONK)</button>
+  </div>
+  <p class="hint">Free public APIs are rate-limited; responses are cached for 10 minutes. Research aid only — not investment advice.</p>
+  <p id="status" class="hint"></p>
+</header>
+<main id="out"></main>
+<footer>Data provided by <a href="https://www.coingecko.com" target="_blank" rel="noopener">CoinGecko</a> and the Solana public RPC. Built for the CoinGecko “Long Tail” hackathon — track: AI Agents with CoinGecko Data.</footer>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const usd = (v) => v == null ? 'n/a' : (Math.abs(v) >= 1 ? '$' + v.toLocaleString('en-US', {maximumFractionDigits: 2}) : '$' + v.toPrecision(3));
+const pct = (v, d=1) => v == null ? 'n/a' : (v >= 0 ? '+' : '') + v.toFixed(d) + '%';
+const share = (v) => v == null ? 'n/a' : (v * 100).toFixed(1) + '%';
+
+function render(m) {
+  const f = m.facts || {};
+  const sections = Object.entries(m.scoreWeights || {}).map(([s, w]) =>
+    `<tr><td>${esc(s)}</td><td>${w}</td><td>${m.scoreBreakdown[s] ?? 'n/a'}</td></tr>`).join('');
+  const checks = (m.checks || []).map((c) =>
+    `<tr><td>${esc(c.name)}</td><td>${esc(c.section)}</td><td><span class="chip ${esc(c.status)}">${esc(c.status.toUpperCase())}</span></td><td>${esc(c.detail)}</td></tr>`).join('');
+  const sources = (m.sources || []).map((s) =>
+    `<div>• ${esc(s.label)}: ${esc(s.url)} — fetched ${esc(s.fetchedAt)}${s.fromCache ? ' (cache)' : ''}</div>`).join('');
+  $('#out').innerHTML = `
+    <div class="card">
+      <div class="scorewrap">
+        <div class="score">${m.score}<span style="font-size:20px;color:var(--dim)">/100</span></div>
+        <div>
+          <h2 style="margin:0 0 4px">${esc(f.name)} (${esc(f.symbol)})</h2>
+          <div class="verdict">${esc(m.verdict)}</div>
+          <div class="verdict" style="font-size:13px">Generated ${esc(m.generatedAt)}${f.mint ? ' · Mint <code>' + esc(f.mint) + '</code>' : ''}</div>
+        </div>
+      </div>
+    </div>
+    <div class="card"><h3 style="margin-top:0">Key figures</h3>
+      <div class="facts">
+        <div class="fact"><span>Price</span><b>${usd(f.priceUsd)}</b></div>
+        <div class="fact"><span>Market cap</span><b>${usd(f.marketCapUsd)}</b></div>
+        <div class="fact"><span>24h volume</span><b>${usd(f.volume24hUsd)}</b></div>
+        <div class="fact"><span>30d change</span><b>${pct(f.change30dPct)}</b></div>
+        <div class="fact"><span>Volatility 90d (ann.)</span><b>${f.volatility90d == null ? 'n/a' : (f.volatility90d*100).toFixed(0) + '%'}</b></div>
+        <div class="fact"><span>Max drawdown 90d</span><b>${f.maxDrawdown90d == null ? 'n/a' : (f.maxDrawdown90d*100).toFixed(1) + '%'}</b></div>
+        <div class="fact"><span>Top-10 accounts</span><b>${share(m.holderShares && m.holderShares.top10Share)}</b></div>
+        <div class="fact"><span>Mint authority</span><b>${m.mintInfo ? (m.mintInfo.mintAuthority ? 'ACTIVE ⚠' : 'Renounced ✓') : 'n/a'}</b></div>
+      </div>
+    </div>
+    <div class="card"><h3 style="margin-top:0">Score breakdown</h3>
+      <table><tr><th>Section</th><th>Weight</th><th>Points</th></tr>${sections}</table>
+    </div>
+    <div class="card"><h3 style="margin-top:0">Checklist</h3>
+      <table><tr><th>Check</th><th>Section</th><th>Status</th><th>Detail</th></tr>${checks}</table>
+    </div>
+    <div class="card"><h3 style="margin-top:0">Full memo (Markdown)</h3><pre>${esc(m.markdown || '')}</pre></div>
+    <div class="card"><h3 style="margin-top:0">Sources</h3><div class="src">${sources}</div></div>`;
+}
+
+async function run(url) {
+  $('#status').textContent = 'Working — fetching CoinGecko + Solana data…';
+  try {
+    const r = await fetch(url);
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+    render(j);
+    $('#status').textContent = '';
+  } catch (e) {
+    $('#status').innerHTML = '<span class="err">Error: ' + esc(e.message) + '</span> — try the offline sample instead.';
+  }
+}
+$('#go').onclick = () => {
+  const v = $('#q').value.trim();
+  if (!v) { $('#status').textContent = 'Enter a mint address or CoinGecko id first.'; return; }
+  const isMint = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(v);
+  run('/api/dd?' + (isMint ? 'mint=' : 'id=') + encodeURIComponent(v));
+};
+$('#sample').onclick = () => run('/api/dd?sample=bonk');
+</script>
+</body>
+</html>
