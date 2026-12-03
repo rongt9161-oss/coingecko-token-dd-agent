@@ -26,7 +26,7 @@ value, its threshold, and where the number came from.
   [USDC · 76/100](data/samples/usdc-memo.md) (mint & freeze authorities
   still active — the checklist flags even the #4 token when the contract
   keeps admin control; it measures contract control, not brand trust)
-- **Demo video:** _to be recorded._
+- **Demo video:** https://www.youtube.com/watch?v=0pdJ1GG7IyU (2:44, unlisted) — a real live run of the agent producing the BONK report.
 - **Screenshots:** (from the live BONK run, 2026-12-03)
 
 ![Dashboard — score and key figures](docs/images/01-dashboard-score.png)
