@@ -14,11 +14,15 @@ value, its threshold, and where the number came from.
 
 ## Demo
 
+- **Hosted demo (read-only):** https://rongt9161-oss.github.io/coingecko-token-dd-agent/
+  — ships the full BONK report below, generated live by the agent
+  (CoinGecko Pro + Solana RPC, 2026-12-03). Live lookups for other
+  tokens run in the local app.
 - **Live dashboard:** `npm start`, then open http://localhost:8787
   (paste a mint address → full memo; or load the bundled offline sample).
 - **Sample memo (BONK, generated 2026-12-03):** [`data/samples/bonk-memo.md`](data/samples/bonk-memo.md)
-- **Demo video:** _to be recorded — see `BUILD-STATUS.md` for the shot list._
-- **Screenshots:** _to be captured — see `BUILD-STATUS.md` for the list._
+- **Demo video:** _to be recorded._
+- **Screenshots:** _to be captured._
 
 ## What it checks
 
@@ -26,7 +30,7 @@ value, its threshold, and where the number came from.
 |---|---|---|
 | Market & liquidity | 30 | Market cap tier, 24h volume / market-cap turnover, number of listed markets |
 | Price behaviour | 20 | 90d annualised volatility and max drawdown from CoinGecko price history |
-| Holder concentration | 25 | Top-1 / top-10 / top-20 token-account shares of supply (Solana RPC) |
+| Holder concentration | 25 | Top-1 / top-10 / top-20 token-account shares of supply (CoinGecko Pro onchain top_holders; Solana RPC fallback) |
 | Mint & freeze safety | 15 | Whether the SPL mint/freeze authorities are renounced |
 | Community interest | 10 | CoinGecko watchlist users, sentiment votes |
 
