@@ -15,12 +15,17 @@ value, its threshold, and where the number came from.
 ## Demo
 
 - **Hosted demo (read-only):** https://rongt9161-oss.github.io/coingecko-token-dd-agent/
-  — ships the full BONK report below, generated live by the agent
-  (CoinGecko Pro + Solana RPC, 2026-12-03). Live lookups for other
-  tokens run in the local app.
+  — ships three full reports generated live by the agent (CoinGecko Pro +
+  Solana RPC, 2026-12-03). Live lookups for other tokens run in the
+  local app.
 - **Live dashboard:** `npm start`, then open http://localhost:8787
   (paste a mint address → full memo; or load the bundled offline sample).
-- **Sample memo (BONK, generated 2026-12-03):** [`data/samples/bonk-memo.md`](data/samples/bonk-memo.md)
+- **Sample memos (generated 2026-12-03):**
+  [BONK · 79/100](data/samples/bonk-memo.md) ·
+  [JUP · 66/100](data/samples/jup-memo.md) (holder concentration flagged) ·
+  [USDC · 76/100](data/samples/usdc-memo.md) (mint & freeze authorities
+  still active — the checklist flags even the #4 token when the contract
+  keeps admin control; it measures contract control, not brand trust)
 - **Demo video:** _to be recorded._
 - **Screenshots:** (from the live BONK run, 2026-12-03)
 

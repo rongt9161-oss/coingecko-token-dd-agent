@@ -101,7 +101,7 @@ async function runDueDiligence(input, { force = false } = {}) {
       const pcts = hs.map((h) => Number(h.percentage || 0) / 100).filter((n) => n > 0).sort((a, b) => b - a);
       if (pcts.length) {
         const sum = (n) => pcts.slice(0, n).reduce((a, b) => a + b, 0);
-        cgShares = { top1Share: pcts[0], top10Share: sum(10), top20Share: sum(20), accountsSeen: pcts.length, source: 'coingecko-onchain' };
+        cgShares = { top1Share: pcts[0], top10Share: sum(10), top20Share: pcts.length >= 20 ? sum(20) : null, accountsSeen: pcts.length, source: 'coingecko-onchain' };
       }
     } catch { /* fall through to the RPC-derived shares */ }
   }
@@ -223,7 +223,7 @@ function toMarkdown(m) {
   lines.push(`- Market cap: ${fmtUsd(f.marketCapUsd)} · FDV: ${fmtUsd(f.fullyDilutedValuationUsd)} · 24h volume: ${fmtUsd(f.volume24hUsd)}`);
   lines.push(`- ATH: ${fmtUsd(f.athUsd)} (${fmtPct(f.athChangePct)} from ATH)`);
   if (f.volatility90d != null) lines.push(`- 90d annualised volatility: ${(f.volatility90d * 100).toFixed(0)}% · max drawdown 90d: ${(f.maxDrawdown90d * 100).toFixed(1)}% (${f.days} daily closes)`);
-  if (m.holderShares.top10Share != null) lines.push(`- Holder concentration: top-1 ${fmtShare(m.holderShares.top1Share)} · top-10 ${fmtShare(m.holderShares.top10Share)} · top-20 ${fmtShare(m.holderShares.top20Share)} of supply`);
+  if (m.holderShares.top10Share != null) lines.push(`- Holder concentration: top-1 ${fmtShare(m.holderShares.top1Share)} · top-10 ${fmtShare(m.holderShares.top10Share)}${m.holderShares.top20Share != null ? ` · top-20 ${fmtShare(m.holderShares.top20Share)}` : ` · top-20 n/a (source publishes top ${m.holderShares.accountsSeen} accounts)`} of supply`);
   if (m.mintInfo && m.mintInfo.decimals != null) lines.push(`- Mint authority: ${m.mintInfo.mintAuthority ?? 'renounced (null)'} · Freeze authority: ${m.mintInfo.freezeAuthority ?? 'renounced (null)'} · decimals ${m.mintInfo.decimals}`);
   lines.push('');
   lines.push(`## Checklist`);
