@@ -22,7 +22,12 @@ value, its threshold, and where the number came from.
   (paste a mint address → full memo; or load the bundled offline sample).
 - **Sample memo (BONK, generated 2026-12-03):** [`data/samples/bonk-memo.md`](data/samples/bonk-memo.md)
 - **Demo video:** _to be recorded._
-- **Screenshots:** _to be captured._
+- **Screenshots:** (from the live BONK run, 2026-12-03)
+
+![Dashboard — score and key figures](docs/images/01-dashboard-score.png)
+![Score breakdown](docs/images/02-score-breakdown.png)
+![Transparent checklist with thresholds](docs/images/03-checklist.png)
+![Memo and sources](docs/images/04-memo-sources.png)
 
 ## What it checks
 
