@@ -60,6 +60,11 @@ async function runDueDiligence(input, { force = false } = {}) {
   }
   const md = coin.market_data || {};
 
+  // Note: CoinGecko's legacy community_score / developer_score fields
+  // come back null on the current public API, so the Community section
+  // scores watchlist/sentiment signals from this same response instead
+  // (see score.js). No extra API call is spent on the dead fields.
+
   let chartStats = {};
   try {
     const r = await cgGet(`/coins/${coin.id}/market_chart?vs_currency=usd&days=90`, { force });
@@ -69,7 +74,7 @@ async function runDueDiligence(input, { force = false } = {}) {
     chartStats = { error: e.message };
   }
 
-  let mintInfo = null, holdersInfo = null;
+  let mintInfo = null, holdersInfo = null, holdersError = null;
   if (mint) {
     try {
       const r = await solana.getMintInfo(mint);
@@ -80,7 +85,7 @@ async function runDueDiligence(input, { force = false } = {}) {
       const r = await solana.getLargestHolders(mint);
       cite('Solana RPC getTokenLargestAccounts', r);
       holdersInfo = r.holders;
-    } catch (e) { holdersInfo = { error: e.message }; }
+    } catch (e) { holdersError = e.message; }
   }
 
   // Holder concentration from largest accounts vs total supply (ui amounts).
@@ -119,6 +124,7 @@ async function runDueDiligence(input, { force = false } = {}) {
     marketCount: Array.isArray(coin.tickers) ? coin.tickers.length : null,
     communityScore: coin.community_score ?? null,
     developerScore: coin.developer_score ?? null,
+    watchlistUsers: coin.watchlist_portfolio_users ?? null,
     sentimentUpPct: coin.sentiment_votes_up_percentage ?? null,
     homepage: (coin.links && coin.links.homepage && coin.links.homepage[0]) || null,
     ...chartStats,
@@ -133,13 +139,21 @@ async function runDueDiligence(input, { force = false } = {}) {
       : []),
     ...S.scoreCommunity(facts),
   ];
-  const { total, breakdown, weights } = S.totalScore(checks);
+  if (mint && holdersError) {
+    checks.push({
+      name: 'Holder concentration data', section: 'Holder concentration', status: 'info', value: null,
+      detail: `Largest-accounts lookup unavailable this run (${holdersError}). Free public RPC endpoints throttle getTokenLargestAccounts hard; set a keyed RPC in SOLANA_RPC_URLS to enable this section. Section excluded from the score.`,
+      source: 'Solana RPC getTokenLargestAccounts',
+    });
+  }
+  const { total, breakdown, weights, scoredWeight } = S.totalScore(checks);
 
   const memo = {
     kind: 'token-due-diligence',
     generatedAt: iso(Date.now()),
     subject: { id: facts.id, name: facts.name, symbol: facts.symbol, mint: facts.mint },
     score: total,
+    scoreOutOf: scoredWeight,
     verdict: S.verdict(total),
     scoreBreakdown: breakdown,
     scoreWeights: weights,
@@ -178,7 +192,7 @@ function toMarkdown(m) {
   lines.push(`CoinGecko id: \`${f.id}\`${f.marketCapRank ? ` · market-cap rank #${f.marketCapRank}` : ''}${f.genesisDate ? ` · genesis ${f.genesisDate}` : ''}`);
   lines.push('');
   lines.push(`## Verdict`);
-  lines.push(`**Score: ${m.score}/100 — ${m.verdict}**`);
+  lines.push(`**Score: ${m.score} points${m.scoreOutOf != null && m.scoreOutOf < 100 ? ` (of ${m.scoreOutOf} available — sections without data are excluded, see checklist)` : ' / 100'} — ${m.verdict}**`);
   lines.push('');
   lines.push(`| Section | Weight | Points |`);
   lines.push(`|---|---|---|`);

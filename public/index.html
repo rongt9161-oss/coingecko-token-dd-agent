@@ -74,7 +74,7 @@ function render(m) {
   $('#out').innerHTML = `
     <div class="card">
       <div class="scorewrap">
-        <div class="score">${m.score}<span style="font-size:20px;color:var(--dim)">/100</span></div>
+        <div class="score">${m.score}<span style="font-size:20px;color:var(--dim)">/${m.scoreOutOf ?? 100}</span></div>
         <div>
           <h2 style="margin:0 0 4px">${esc(f.name)} (${esc(f.symbol)})</h2>
           <div class="verdict">${esc(m.verdict)}</div>

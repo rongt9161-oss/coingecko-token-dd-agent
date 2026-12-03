@@ -97,17 +97,21 @@ function scoreMintSafety({ mintAuthority, freezeAuthority }) {
   return out;
 }
 
-function scoreCommunity({ communityScore, developerScore }) {
+function scoreCommunity({ watchlistUsers, sentimentUpPct }) {
+  // Note: CoinGecko's legacy community_score / developer_score and the
+  // community_data / developer_data blocks come back null on the current
+  // public API for most tokens, so this section scores the interest
+  // signals the API actually returns today.
   const out = [];
-  if (communityScore != null) {
-    const status = communityScore >= 50 ? 'pass' : communityScore >= 25 ? 'warn' : 'fail';
-    out.push(check('CoinGecko community score', 'Community & development', status, communityScore,
-      `${communityScore.toFixed(1)}/100 (pass ≥ 50, warn ≥ 25).`, 'CoinGecko coin data (community_score)'));
+  const src = 'CoinGecko coin data';
+  if (watchlistUsers != null) {
+    const status = watchlistUsers >= 100000 ? 'pass' : watchlistUsers >= 10000 ? 'warn' : 'fail';
+    out.push(check('CoinGecko watchlist users', 'Community interest', status, watchlistUsers,
+      `${watchlistUsers.toLocaleString('en-US')} users track this token on CoinGecko (pass ≥ 100k, warn ≥ 10k).`, src));
   }
-  if (developerScore != null) {
-    const status = developerScore >= 50 ? 'pass' : developerScore >= 25 ? 'warn' : 'fail';
-    out.push(check('CoinGecko developer score', 'Community & development', status, developerScore,
-      `${developerScore.toFixed(1)}/100 (pass ≥ 50, warn ≥ 25).`, 'CoinGecko coin data (developer_score)'));
+  if (sentimentUpPct != null) {
+    out.push(check('CoinGecko sentiment votes (up)', 'Community interest', 'info', sentimentUpPct,
+      `${sentimentUpPct}% of CoinGecko votes are positive (informational — vote counts can be small).`, src));
   }
   return out;
 }
@@ -117,7 +121,7 @@ const SECTION_WEIGHTS = {
   'Price behaviour': 20,
   'Holder concentration': 25,
   'Mint & freeze safety': 15,
-  'Community & development': 10,
+  'Community interest': 10,
 };
 const STATUS_POINTS = { pass: 1, warn: 0.5, fail: 0 };
 
@@ -130,7 +134,7 @@ function totalScore(checks) {
     perSection[c.section].max += 1;
     perSection[c.section].got += STATUS_POINTS[c.status] ?? 0;
   }
-  let total = 0;
+  let total = 0, scoredWeight = 0;
   const breakdown = {};
   for (const [section, w] of Object.entries(SECTION_WEIGHTS)) {
     const s = perSection[section];
@@ -138,8 +142,9 @@ function totalScore(checks) {
     const pts = (s.got / s.max) * w;
     breakdown[section] = Math.round(pts * 10) / 10;
     total += pts;
+    scoredWeight += w;
   }
-  return { total: Math.round(total), breakdown, weights: SECTION_WEIGHTS };
+  return { total: Math.round(total), breakdown, weights: SECTION_WEIGHTS, scoredWeight };
 }
 
 function verdict(total) {
