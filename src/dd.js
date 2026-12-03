@@ -88,9 +88,27 @@ async function runDueDiligence(input, { force = false } = {}) {
     } catch (e) { holdersError = e.message; }
   }
 
+  // CoinGecko Pro onchain top_holders (Analyst/Pro key): ranked holders
+  // with supply percentages — the reliable holder source when a key is
+  // configured; the Solana RPC largest-accounts call below stays as the
+  // keyless fallback.
+  let cgShares = null;
+  if (mint && process.env.COINGECKO_API_KEY) {
+    try {
+      const r = await cgGet(`/onchain/networks/solana/tokens/${mint}/top_holders`, { force, ttlMs: 24 * 60 * 60 * 1000 });
+      cite('CoinGecko onchain top_holders', r);
+      const hs = (r.data && r.data.data && r.data.data.attributes && r.data.data.attributes.holders) || [];
+      const pcts = hs.map((h) => Number(h.percentage || 0) / 100).filter((n) => n > 0).sort((a, b) => b - a);
+      if (pcts.length) {
+        const sum = (n) => pcts.slice(0, n).reduce((a, b) => a + b, 0);
+        cgShares = { top1Share: pcts[0], top10Share: sum(10), top20Share: sum(20), accountsSeen: pcts.length, source: 'coingecko-onchain' };
+      }
+    } catch { /* fall through to the RPC-derived shares */ }
+  }
+
   // Holder concentration from largest accounts vs total supply (ui amounts).
-  let holderShares = {};
-  if (holdersInfo && Array.isArray(holdersInfo) && mintInfo && mintInfo.supply) {
+  let holderShares = cgShares || {};
+  if (!Object.keys(holderShares).length && holdersInfo && Array.isArray(holdersInfo) && mintInfo && mintInfo.supply) {
     const supplyUi = Number(mintInfo.supply) / 10 ** Number(mintInfo.decimals || 0);
     const amounts = holdersInfo.map((h) => Number(h.uiAmount || 0)).sort((a, b) => b - a);
     const sum = (n) => amounts.slice(0, n).reduce((a, b) => a + b, 0);
@@ -139,7 +157,7 @@ async function runDueDiligence(input, { force = false } = {}) {
       : []),
     ...S.scoreCommunity(facts),
   ];
-  if (mint && holdersError) {
+  if (mint && holdersError && !cgShares) {
     checks.push({
       name: 'Holder concentration data', section: 'Holder concentration', status: 'info', value: null,
       detail: `Largest-accounts lookup unavailable this run (${holdersError}). Free public RPC endpoints throttle getTokenLargestAccounts hard; set a keyed RPC in SOLANA_RPC_URLS to enable this section. Section excluded from the score.`,

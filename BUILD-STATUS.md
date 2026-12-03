@@ -1,6 +1,6 @@
 # BUILD STATUS — CoinGecko Long Tail, “AI Agents with CoinGecko Data”
 
-Last updated: 2026-12-03 (day 3 of the Dec 1–15 build window)
+Last updated: 2026-12-03 — 19:01 CST: Analyst key CONNECTED via user-uploaded file into gitignored .env (secure-card verification kept rejecting a provably valid key; manual curl from the user's PC returned gecko_says OK at 18:57). dd.js now prefers CoinGecko Pro onchain top_holders for the holder section (RPC fallback kept). BONK full run: 79/100, all 5 sections scored (holder concentration live: top-1 10.4%, top-10 40.5%). Remaining: public GitHub push, demo hosting, screenshots, ≤3-min video, user submits by 2026-12-15 23:59 UTC.
 
 ## The hard deadlines
 

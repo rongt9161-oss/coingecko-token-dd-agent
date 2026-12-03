@@ -4,7 +4,9 @@
  *
  * - Works keyless against the free public API (api.coingecko.com/api/v3).
  * - If COINGECKO_API_KEY is set it is sent as the `x-cg-demo-api-key`
- *   header (Demo / hackathon Analyst keys use this header).
+ *   header against the public base, or as `x-cg-pro-api-key` when
+ *   COINGECKO_API_BASE points at the Pro base (pro-api.coingecko.com).
+ *   The hackathon Analyst key is a Pro key (per the grant email).
  * - Every response is cached on disk under data/cache/ with its fetch
  *   timestamp, so the dashboard can be demoed offline from samples and
  *   we stay well inside the free rate limits.
@@ -33,7 +35,7 @@ async function cgGet(pathname, { cacheKey, ttlMs = DEFAULT_TTL, force = false } 
     } catch { /* fall through to network */ }
   }
   const headers = { accept: 'application/json' };
-  if (KEY) headers['x-cg-demo-api-key'] = KEY;
+  if (KEY) headers[BASE.includes('pro-api.coingecko.com') ? 'x-cg-pro-api-key' : 'x-cg-demo-api-key'] = KEY;
   const res = await fetch(BASE + pathname, { headers });
   if (!res.ok) {
     const body = (await res.text()).slice(0, 300);
