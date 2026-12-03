@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Due-Diligence Agent — CoinGecko × Solana</title>
+<style>
+  :root { --bg:#0b1020; --card:#141a2e; --line:#26304f; --txt:#e8ecf6; --dim:#9aa7c7; --ok:#3ecf8e; --warn:#f5b544; --fail:#f45d6a; --info:#6ea8fe; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--txt); }
+  header { padding:28px 20px 8px; max-width:980px; margin:0 auto; }
+  h1 { font-size:26px; margin:0 0 6px; }
+  .sub { color:var(--dim); margin:0 0 18px; line-height:1.5; }
+  main { max-width:980px; margin:0 auto; padding:0 20px 40px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; }
+  input { flex:1; min-width:280px; padding:12px 14px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--txt); font-size:15px; }
+  button { padding:12px 18px; border-radius:10px; border:0; background:#4f7cff; color:#fff; font-size:15px; cursor:pointer; }
+  button.ghost { background:transparent; border:1px solid var(--line); color:var(--dim); }
+  .hint { color:var(--dim); font-size:13px; margin-top:8px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; margin-top:18px; }
+  .scorewrap { display:flex; gap:22px; align-items:center; flex-wrap:wrap; }
+  .score { font-size:52px; font-weight:700; line-height:1; }
+  .verdict { color:var(--dim); max-width:560px; line-height:1.5; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--dim); font-weight:600; }
+  .chip { display:inline-block; padding:2px 9px; border-radius:99px; font-size:12px; font-weight:700; }
+  .pass { background:rgba(62,207,142,.15); color:var(--ok); }
+  .warn { background:rgba(245,181,68,.15); color:var(--warn); }
+  .fail { background:rgba(244,93,106,.15); color:var(--fail); }
+  .info { background:rgba(110,168,254,.15); color:var(--info); }
+  .facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:10px; }
+  .fact { background:rgba(255,255,255,.03); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  .fact b { display:block; font-size:17px; margin-top:3px; }
+  .fact span { color:var(--dim); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+  pre { white-space:pre-wrap; word-break:break-word; font-size:13px; line-height:1.55; color:var(--txt); }
+  .src { font-size:13px; color:var(--dim); line-height:1.7; word-break:break-all; }
+  .err { color:var(--fail); }
+  footer { max-width:980px; margin:0 auto; padding:0 20px 30px; color:var(--dim); font-size:13px; }
+  a { color:var(--info); }
+</style>
+</head>
+<body>
+<header>
+  <h1>🔍 Token Due-Diligence Agent</h1>
+  <p class="sub">Paste a <b>Solana mint address</b> (or a CoinGecko coin id). The agent pulls live market data from the
+  <b>CoinGecko API</b> and mint/holder facts from the <b>Solana blockchain</b>, runs a transparent checklist,
+  and writes a due-diligence memo where every figure is cited to its source and timestamp.</p>
+  <div class="row">
+    <input id="q" placeholder="e.g. DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263 (BONK mint) or “jupiter-exchange-solana”">
+    <button id="go">Run due diligence</button>
+    <button id="sample" class="ghost">Load offline sample (BONK)</button>
+  </div>
+  <p class="hint">Free public APIs are rate-limited; responses are cached for 10 minutes. Research aid only — not investment advice.</p>
+  <p class="hint" style="border:1px solid var(--line);border-radius:10px;padding:10px 12px">📦 <b>Hosted demo:</b> the BONK report below was generated live by this agent (CoinGecko Pro + Solana RPC). Live lookups for other tokens run in the local app from the GitHub repo.</p>
+  <p id="status" class="hint"></p>
+</header>
+<main id="out"></main>
+<footer>Data provided by <a href="https://www.coingecko.com" target="_blank" rel="noopener">CoinGecko</a> and the Solana public RPC. Built for the CoinGecko “Long Tail” hackathon — track: AI Agents with CoinGecko Data.</footer>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const usd = (v) => v == null ? 'n/a' : (Math.abs(v) >= 1 ? '$' + v.toLocaleString('en-US', {maximumFractionDigits: 2}) : '$' + v.toPrecision(3));
+const pct = (v, d=1) => v == null ? 'n/a' : (v >= 0 ? '+' : '') + v.toFixed(d) + '%';
+const share = (v) => v == null ? 'n/a' : (v * 100).toFixed(1) + '%';
+
+function render(m) {
+  const f = m.facts || {};
+  const sections = Object.entries(m.scoreWeights || {}).map(([s, w]) =>
+    `<tr><td>${esc(s)}</td><td>${w}</td><td>${m.scoreBreakdown[s] ?? 'n/a'}</td></tr>`).join('');
+  const checks = (m.checks || []).map((c) =>
+    `<tr><td>${esc(c.name)}</td><td>${esc(c.section)}</td><td><span class="chip ${esc(c.status)}">${esc(c.status.toUpperCase())}</span></td><td>${esc(c.detail)}</td></tr>`).join('');
+  const sources = (m.sources || []).map((s) =>
+    `<div>• ${esc(s.label)}: ${esc(s.url)} — fetched ${esc(s.fetchedAt)}${s.fromCache ? ' (cache)' : ''}</div>`).join('');
+  $('#out').innerHTML = `
+    <div class="card">
+      <div class="scorewrap">
+        <div class="score">${m.score}<span style="font-size:20px;color:var(--dim)">/${m.scoreOutOf ?? 100}</span></div>
+        <div>
+          <h2 style="margin:0 0 4px">${esc(f.name)} (${esc(f.symbol)})</h2>
+          <div class="verdict">${esc(m.verdict)}</div>
+          <div class="verdict" style="font-size:13px">Generated ${esc(m.generatedAt)}${f.mint ? ' · Mint <code>' + esc(f.mint) + '</code>' : ''}</div>
+        </div>
+      </div>
+    </div>
+    <div class="card"><h3 style="margin-top:0">Key figures</h3>
+      <div class="facts">
+        <div class="fact"><span>Price</span><b>${usd(f.priceUsd)}</b></div>
+        <div class="fact"><span>Market cap</span><b>${usd(f.marketCapUsd)}</b></div>
+        <div class="fact"><span>24h volume</span><b>${usd(f.volume24hUsd)}</b></div>
+        <div class="fact"><span>30d change</span><b>${pct(f.change30dPct)}</b></div>
+        <div class="fact"><span>Volatility 90d (ann.)</span><b>${f.volatility90d == null ? 'n/a' : (f.volatility90d*100).toFixed(0) + '%'}</b></div>
+        <div class="fact"><span>Max drawdown 90d</span><b>${f.maxDrawdown90d == null ? 'n/a' : (f.maxDrawdown90d*100).toFixed(1) + '%'}</b></div>
+        <div class="fact"><span>Top-10 accounts</span><b>${share(m.holderShares && m.holderShares.top10Share)}</b></div>
+        <div class="fact"><span>Mint authority</span><b>${m.mintInfo ? (m.mintInfo.mintAuthority ? 'ACTIVE ⚠' : 'Renounced ✓') : 'n/a'}</b></div>
+      </div>
+    </div>
+    <div class="card"><h3 style="margin-top:0">Score breakdown</h3>
+      <table><tr><th>Section</th><th>Weight</th><th>Points</th></tr>${sections}</table>
+    </div>
+    <div class="card"><h3 style="margin-top:0">Checklist</h3>
+      <table><tr><th>Check</th><th>Section</th><th>Status</th><th>Detail</th></tr>${checks}</table>
+    </div>
+    <div class="card"><h3 style="margin-top:0">Full memo (Markdown)</h3><pre>${esc(m.markdown || '')}</pre></div>
+    <div class="card"><h3 style="margin-top:0">Sources</h3><div class="src">${sources}</div></div>`;
+}
+
+async function run(url) {
+  $('#status').textContent = 'Working — fetching CoinGecko + Solana data…';
+  try {
+    const r = await fetch(url);
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+    render(j);
+    $('#status').textContent = '';
+  } catch (e) {
+    $('#status').innerHTML = '<span class="err">Error: ' + esc(e.message) + '</span> — try the offline sample instead.';
+  }
+}
+$('#go').onclick = () => {
+  const v = $('#q').value.trim();
+  if (!v) { $('#status').textContent = 'Enter a mint address or CoinGecko id first.'; return; }
+  const isMint = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(v);
+  run('/api/dd?' + (isMint ? 'mint=' : 'id=') + encodeURIComponent(v));
+};
+$('#sample').onclick = () => run('/api/dd?sample=bonk');
+</script>
+<script>
+window.__SAMPLE__ = {"kind": "token-due-diligence", "generatedAt": "2026-12-03T11:01:23.702Z", "subject": {"id": "bonk", "name": "Bonk", "symbol": "BONK", "mint": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"}, "score": 79, "scoreOutOf": 100, "verdict": "LOWER RISK PROFILE \u2014 passes most checks; still verify the flagged items yourself.", "scoreBreakdown": {"Market & liquidity": 25, "Price behaviour": 10, "Holder concentration": 18.8, "Mint & freeze safety": 15, "Community interest": 10}, "scoreWeights": {"Market & liquidity": 30, "Price behaviour": 20, "Holder concentration": 25, "Mint & freeze safety": 15, "Community interest": 10}, "facts": {"id": "bonk", "name": "Bonk", "symbol": "BONK", "mint": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "genesisDate": null, "marketCapRank": 161, "priceUsd": 1.99e-06, "marketCapUsd": 175565254, "fullyDilutedValuationUsd": 175565254, "volume24hUsd": 25325614, "circulatingSupply": 87994263862139.88, "totalSupply": 87994263862140.88, "athUsd": 5.825e-05, "athChangePct": -96.57746, "change24hPct": -7.67673, "change30dPct": -28.13724, "marketCount": 100, "communityScore": null, "developerScore": null, "watchlistUsers": 209913, "sentimentUpPct": 100, "homepage": "https://www.bonkcoin.com/", "volatility90d": 0.904785765759247, "maxDrawdown90d": -0.49367038050426093, "days": 91, "firstClose": 3.195797417992969e-06, "lastClose": 1.9936339232716487e-06}, "holderShares": {"top1Share": 0.10395099999999999, "top10Share": 0.405414, "top20Share": 0.405414, "accountsSeen": 10, "source": "coingecko-onchain"}, "mintInfo": {"decimals": 5, "supplyRaw": "8799426381204161526", "mintAuthority": null, "freezeAuthority": null}, "checks": [{"name": "Market capitalisation", "section": "Market & liquidity", "status": "warn", "value": 175565254, "detail": "$100M\u2013$1B \u2014 mid-cap, thinner books.", "source": "CoinGecko coin data (market_data)"}, {"name": "24h volume / market cap", "section": "Market & liquidity", "status": "pass", "value": 0.14425185748884, "detail": "14.43% daily turnover (pass \u2265 5%, warn \u2265 1%).", "source": "CoinGecko coin data (market_data)"}, {"name": "Listed markets (tickers)", "section": "Market & liquidity", "status": "pass", "value": 100, "detail": "Distinct trading pairs reported by CoinGecko (pass \u2265 50, warn \u2265 10).", "source": "CoinGecko tickers"}, {"name": "Annualised volatility (90d)", "section": "Price behaviour", "status": "warn", "value": 0.904785765759247, "detail": "90% annualised from daily log returns (pass \u2264 80%, warn \u2264 150%).", "source": "CoinGecko market_chart, 90d daily prices"}, {"name": "Max drawdown (90d)", "section": "Price behaviour", "status": "warn", "value": -0.49367038050426093, "detail": "-49.4% peak-to-trough in the last 90 days (pass \u2265 \u221230%, warn \u2265 \u221260%).", "source": "CoinGecko market_chart, 90d daily prices"}, {"name": "30d price change", "section": "Price behaviour", "status": "info", "value": -28.13724, "detail": "-28.1% over 30 days (informational, not scored as good/bad).", "source": "CoinGecko coin data (market_data)"}, {"name": "Top-10 accounts share of supply", "section": "Holder concentration", "status": "warn", "value": 0.405414, "detail": "40.5% of supply sits in the 10 largest token accounts (pass \u2264 35%, warn \u2264 60%). Largest *accounts* include exchange, LP and custody wallets \u2014 an upper bound on holder concentration, not a count of people.", "source": "Solana RPC getTokenLargestAccounts"}, {"name": "Largest account share", "section": "Holder concentration", "status": "pass", "value": 0.10395099999999999, "detail": "10.4% in the single largest account (pass \u2264 15%, warn \u2264 30%). Largest *accounts* include exchange, LP and custody wallets \u2014 an upper bound on holder concentration, not a count of people.", "source": "Solana RPC getTokenLargestAccounts"}, {"name": "Top-20 accounts share", "section": "Holder concentration", "status": "info", "value": 0.405414, "detail": "40.5% in the 20 largest accounts (informational).", "source": "Solana RPC getTokenLargestAccounts"}, {"name": "Mint authority", "section": "Mint & freeze safety", "status": "pass", "value": null, "detail": "Renounced \u2014 no one can mint new supply.", "source": "Solana RPC getAccountInfo (mint)"}, {"name": "Freeze authority", "section": "Mint & freeze safety", "status": "pass", "value": null, "detail": "Renounced \u2014 holders cannot be frozen out of their tokens.", "source": "Solana RPC getAccountInfo (mint)"}, {"name": "CoinGecko watchlist users", "section": "Community interest", "status": "pass", "value": 209913, "detail": "209,913 users track this token on CoinGecko (pass \u2265 100k, warn \u2265 10k).", "source": "CoinGecko coin data"}, {"name": "CoinGecko sentiment votes (up)", "section": "Community interest", "status": "info", "value": 100, "detail": "100% of CoinGecko votes are positive (informational \u2014 vote counts can be small).", "source": "CoinGecko coin data"}], "sources": [{"label": "CoinGecko coin by Solana contract", "url": "https://pro-api.coingecko.com/api/v3/coins/solana/contract/DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "fetchedAt": "2026-12-03T11:01:09.899Z", "fromCache": false}, {"label": "CoinGecko market_chart 90d", "url": "https://pro-api.coingecko.com/api/v3/coins/bonk/market_chart?vs_currency=usd&days=90", "fetchedAt": "2026-12-03T11:01:10.141Z", "fromCache": false}, {"label": "Solana RPC getAccountInfo (mint)", "url": "https://api.mainnet-beta.solana.com", "fetchedAt": "2026-12-03T11:01:10.501Z", "fromCache": false}, {"label": "CoinGecko onchain top_holders", "url": "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263/top_holders", "fetchedAt": "2026-12-03T11:01:23.673Z", "fromCache": false}], "notes": ["Largest token accounts include exchange, liquidity-pool and custody wallets; concentration figures are an upper bound, not a count of individual holders.", "Scores are a transparent rules checklist over public data \u2014 a research aid, not investment advice.", "Data: CoinGecko API and Solana mainnet RPC. Figures are as of the fetch timestamps listed under Sources."], "markdown": "# Due-Diligence Memo \u2014 Bonk (BONK)\n\nGenerated: 2026-12-03T11:01:23.702Z\nSolana mint: `DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263`\nCoinGecko id: `bonk` \u00b7 market-cap rank #161\n\n## Verdict\n**Score: 79 points / 100 \u2014 LOWER RISK PROFILE \u2014 passes most checks; still verify the flagged items yourself.**\n\n| Section | Weight | Points |\n|---|---|---|\n| Market & liquidity | 30 | 25 |\n| Price behaviour | 20 | 10 |\n| Holder concentration | 25 | 18.8 |\n| Mint & freeze safety | 15 | 15 |\n| Community interest | 10 | 10 |\n\n## Key figures\n- Price: $0.00000199 (24h -7.7%, 30d -28.1%)\n- Market cap: $175,565,254 \u00b7 FDV: $175,565,254 \u00b7 24h volume: $25,325,614\n- ATH: $0.0000582 (-96.6% from ATH)\n- 90d annualised volatility: 90% \u00b7 max drawdown 90d: -49.4% (91 daily closes)\n- Holder concentration: top-1 10.4% \u00b7 top-10 40.5% \u00b7 top-20 40.5% of supply\n- Mint authority: renounced (null) \u00b7 Freeze authority: renounced (null) \u00b7 decimals 5\n\n## Checklist\n| Check | Section | Status | Detail |\n|---|---|---|---|\n| Market capitalisation | Market & liquidity | WARN | $100M\u2013$1B \u2014 mid-cap, thinner books. |\n| 24h volume / market cap | Market & liquidity | PASS | 14.43% daily turnover (pass \u2265 5%, warn \u2265 1%). |\n| Listed markets (tickers) | Market & liquidity | PASS | Distinct trading pairs reported by CoinGecko (pass \u2265 50, warn \u2265 10). |\n| Annualised volatility (90d) | Price behaviour | WARN | 90% annualised from daily log returns (pass \u2264 80%, warn \u2264 150%). |\n| Max drawdown (90d) | Price behaviour | WARN | -49.4% peak-to-trough in the last 90 days (pass \u2265 \u221230%, warn \u2265 \u221260%). |\n| 30d price change | Price behaviour | INFO | -28.1% over 30 days (informational, not scored as good/bad). |\n| Top-10 accounts share of supply | Holder concentration | WARN | 40.5% of supply sits in the 10 largest token accounts (pass \u2264 35%, warn \u2264 60%). Largest *accounts* include exchange, LP and custody wallets \u2014 an upper bound on holder concentration, not a count of people. |\n| Largest account share | Holder concentration | PASS | 10.4% in the single largest account (pass \u2264 15%, warn \u2264 30%). Largest *accounts* include exchange, LP and custody wallets \u2014 an upper bound on holder concentration, not a count of people. |\n| Top-20 accounts share | Holder concentration | INFO | 40.5% in the 20 largest accounts (informational). |\n| Mint authority | Mint & freeze safety | PASS | Renounced \u2014 no one can mint new supply. |\n| Freeze authority | Mint & freeze safety | PASS | Renounced \u2014 holders cannot be frozen out of their tokens. |\n| CoinGecko watchlist users | Community interest | PASS | 209,913 users track this token on CoinGecko (pass \u2265 100k, warn \u2265 10k). |\n| CoinGecko sentiment votes (up) | Community interest | INFO | 100% of CoinGecko votes are positive (informational \u2014 vote counts can be small). |\n\n## Notes & caveats\n- Largest token accounts include exchange, liquidity-pool and custody wallets; concentration figures are an upper bound, not a count of individual holders.\n- Scores are a transparent rules checklist over public data \u2014 a research aid, not investment advice.\n- Data: CoinGecko API and Solana mainnet RPC. Figures are as of the fetch timestamps listed under Sources.\n\n## Sources\n- CoinGecko coin by Solana contract: https://pro-api.coingecko.com/api/v3/coins/solana/contract/DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263 \u2014 fetched 2026-12-03T11:01:09.899Z\n- CoinGecko market_chart 90d: https://pro-api.coingecko.com/api/v3/coins/bonk/market_chart?vs_currency=usd&days=90 \u2014 fetched 2026-12-03T11:01:10.141Z\n- Solana RPC getAccountInfo (mint): https://api.mainnet-beta.solana.com \u2014 fetched 2026-12-03T11:01:10.501Z\n- CoinGecko onchain top_holders: https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263/top_holders \u2014 fetched 2026-12-03T11:01:23.673Z\n\nData provided by CoinGecko API and Solana mainnet RPC."};
+// Hosted read-only demo: serve the embedded live-generated BONK report;
+// live lookups for other tokens run in the local app (see README).
+const __origFetch = window.fetch.bind(window);
+window.fetch = async (url, opts) => {
+  if (String(url).includes('/api/dd')) {
+    if (String(url).includes('sample=bonk')) {
+      return new Response(JSON.stringify(window.__SAMPLE__), {status: 200, headers: {'content-type': 'application/json'}});
+    }
+    return new Response(JSON.stringify({error: 'This hosted demo is read-only and ships the full BONK report (generated live by the agent). To run live due diligence on any Solana token, clone the GitHub repo and run it locally — see the README.'}), {status: 400, headers: {'content-type': 'application/json'}});
+  }
+  return __origFetch(url, opts);
+};
+window.addEventListener('DOMContentLoaded', () => { setTimeout(() => document.querySelector('#sample').click(), 150); });
+</script>
+</body>
+</html>
